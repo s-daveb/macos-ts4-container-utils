@@ -208,8 +208,26 @@ macos-ts4-container-utils/
     ContainerFile         Image definition (python:3.7-alpine + node + s4-shell-tools)
     entrypoint.sh         In-container tool dispatcher
     decomp37_helper.py    Decompilation helper with parser noise filtering
+  third_party/
+    macos-ts4-container-utils/   Gitea mirror (subtree)
+  scripts/
+    ts4-*              Symlinks to gitea subtree libexec/ scripts
   install.sh
   uninstall.sh
+```
+
+## Gitea mirror (subtree)
+
+The gitea repository at `crystalsoft/macos-ts4-container-utils.git` is embedded at `third_party/macos-ts4-container-utils/` using git subtree. The `scripts/` directory contains symlinks to the mirrored tools for convenient access.
+
+To sync changes from gitea:
+```sh
+git subtree pull --prefix=third_party/macos-ts4-container-utils gitea devel --squash
+```
+
+To push changes back to gitea:
+```sh
+git subtree push --prefix=third_party/macos-ts4-container-utils gitea devel
 ```
 
 ## Acknowledgments

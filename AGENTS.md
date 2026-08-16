@@ -53,3 +53,17 @@ There is no test suite, linter, type checker, or package manager. The host side 
 - `container-detect.sh` must be sourced, not executed — it sets globals (`CONTAINER_CMD`, `CONTAINER_TYPE`, `CONTAINER_OK`) and defines functions.
 - `decomp37_helper.py` uses a background spinner thread on stderr; test captures that only check stdout will miss its output.
 - Apple `container` CLI uses `container image list` (not `container images`) and `container build` (not `container build .` with a tag flag pattern identical to docker).
+
+## Gitea subtree
+
+The gitea mirror at `third_party/macos-ts4-container-utils/` is managed via git subtree:
+
+```sh
+# Pull changes from gitea
+git subtree pull --prefix=third_party/macos-ts4-container-utils gitea devel --squash
+
+# Push changes to gitea
+git subtree push --prefix=third_party/macos-ts4-container-utils gitea devel
+```
+
+The `scripts/` directory contains symlinks to the subtree's `libexec/` scripts. These symlinks use relative paths and work as long as the subtree is present.
