@@ -1,0 +1,15 @@
+FROM python:3.7-alpine
+
+RUN apk add --no-cache nodejs npm findutils
+
+RUN pip install --no-cache-dir uncompyle6 decompyle3
+
+RUN mkdir -p /opt/s4shelltools && cd /opt/s4shelltools \
+    && npm init -y \
+    && npm install @simsonianlibrary/s4-shell-tools
+
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY decomp37_helper.py /opt/decomp37_helper.py
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

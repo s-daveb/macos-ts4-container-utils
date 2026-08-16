@@ -1,0 +1,127 @@
+#!/bin/sh
+# ts4-pycomp37 - Compile Python source to Python 3.7 bytecode (.pyc)
+#
+# Part of macos-ts4-container-utils: containerized Sims 4 mod build tools
+# for macOS (Apple Silicon and Intel), where native Python 3.7 is unavailable.
+#
+# Copyright (c) 2026 S David — MIT License, NO WARRANTY, NO SUPPORT.
+# Support is provided solely through open-sourcing this toolkit.
+#
+# Usage: ts4-pycomp37 input.py [output.pyc]
+#        ts4-pycomp37 input_dir/ [output_dir/]
+#
+# If input is a file: compiles single .py to .pyc.
+# If input is a directory: batch-compiles every .py inside, preserving
+# subdirectory structure, into the output directory.
+# Default output for a directory is input_dir + "_compiled".
+
+set -e
+
+# --- Resolve real script location (follows symlinks) ---
+SCRIPT_PATH="$0"
+while [ -L "$SCRIPT_PATH" ]; do
+    SCRIPT_DIR=$(cd "$(dirname "$SCRIPT_PATH")" && pwd)
+    SCRIPT_PATH=$(readlink "$SCRIPT_PATH")
+    case "$SCRIPT_PATH" in
+        /*) ;;
+        *) SCRIPT_PATH="$SCRIPT_DIR/$SCRIPT_PATH" ;;
+    esac
+done
+SCRIPT_DIR=$(cd "$(dirname "$SCRIPT_PATH")" && pwd)
+
+# LIB_DIR can be overridden by env; default is relative to real script location
+LIB_DIR="${TS4_LIB_DIR:-$SCRIPT_DIR/../lib}"
+
+. "$LIB_DIR/container-detect.sh"
+
+TS4_CPUS="${TS4_CPUS:-1}"
+TS4_MEM="${TS4_MEM:-512M}"
+IMAGE_NAME="${TS4_IMAGE_NAME:-ts4builder}"
+
+usage() {
+    echo "Usage: ts4-pycomp37 input.py [output.pyc]"
+    echo "       ts4-pycomp37 input_dir/ [output_dir/]"
+    echo ""
+    echo "Compile Python source to Python 3.7 bytecode (.pyc) for Sims 4 mods."
+    echo "Uses a Linux container (python:3.7-alpine) so it works on macOS ARM64."
+    echo ""
+    echo "Options:"
+    echo "  -h, --help    Show this help message"
+    echo ""
+    echo "Environment:"
+    echo "  TS4_CPUS      Container CPU limit (default: 1)"
+    echo "  TS4_MEM       Container memory limit (default: 512M)"
+    echo "  TS4_IMAGE_NAME  Container image name (default: ts4builder)"
+    echo ""
+    print_container_info
+    echo "Image: $IMAGE_NAME"
+    exit 0
+}
+
+case "${1:-}" in
+    -h|--help) usage ;;
+    "") echo "Error: No input specified" >&2; usage ;;
+esac
+
+SRC="$1"
+if [ ! -e "$SRC" ]; then
+    echo "Error: Not found: $SRC" >&2
+    exit 1
+fi
+
+if ! detect_container; then
+    echo "Error: No container runtime found" >&2
+    echo "Please install one of: Apple container (brew install container), podman, or docker" >&2
+    exit 1
+fi
+
+echo "Using container runtime: $CONTAINER_CMD ($CONTAINER_TYPE)"
+ensure_image "$IMAGE_NAME" "$LIB_DIR"
+
+# Directory mode: batch compile
+if [ -d "$SRC" ]; then
+    OUTDIR="${2:-${SRC%/}_compiled}"
+    mkdir -p "$OUTDIR"
+
+    abs_src=$(cd "$SRC" && pwd)
+    abs_out=$(cd "$OUTDIR" && pwd)
+
+    echo "Batch compiling $SRC -> $OUTDIR"
+
+    run_image "$IMAGE_NAME" \
+        -v "$abs_src:/work" -v "$abs_out:/output" \
+        -- pycomp /work /output
+
+    # Clean up any __pycache__ dirs created inside the mounted source
+    find "$abs_src" -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+
+    echo "compiled -> $OUTDIR/ (python 3.7, magic 3394)"
+    exit 0
+fi
+
+# Single-file mode
+OUT="${2:-${SRC%.py}.pyc}"
+WS=$(mktemp -d)
+WS_OUT=$(mktemp -d)
+trap 'rm -rf "$WS" "$WS_OUT"' EXIT
+
+cp "$SRC" "$WS/"
+BASE=$(basename "$SRC")
+
+echo "Compiling $SRC -> $OUT"
+
+mkdir -p "$(dirname "$OUT")"
+
+run_image "$IMAGE_NAME" \
+    -v "$WS:/work" -v "$WS_OUT:/output" \
+    -- pycomp /work /output
+
+# Find the compiled .pyc (entrypoint renames .cpython-37.pyc to .pyc)
+COMPILED="$WS_OUT/${BASE%.py}.pyc"
+if [ ! -f "$COMPILED" ]; then
+    echo "Error: Compile produced no output" >&2
+    exit 1
+fi
+
+cp "$COMPILED" "$OUT"
+echo "wrote $OUT (python 3.7, magic 3394)"

@@ -1,0 +1,87 @@
+#!/bin/sh
+# ts4-shell - Run arbitrary s4-shell-tools commands in the ts4builder container
+#
+# Part of macos-ts4-container-utils: containerized Sims 4 mod build tools
+# for macOS (Apple Silicon and Intel), where native Python 3.7 is unavailable.
+#
+# Copyright (c) 2026 S David — MIT License, NO WARRANTY, NO SUPPORT.
+# Support is provided solely through open-sourcing this toolkit.
+#
+# Usage: ts4-shell <s4-shell-tools-subcommand> [args...]
+#
+# Mounts the current working directory at /work inside the container and
+# passes all arguments directly to s4-shell-tools (S4ShellTools.js).
+# Use relative paths from your current directory.
+#
+# Examples:
+#   ts4-shell build --config build.yml
+#   ts4-shell string-summary my_mod.package
+#   ts4-shell dump-strings my_mod.package --output strings_export/
+#   ts4-shell --help
+
+set -e
+
+# --- Resolve real script location (follows symlinks) ---
+SCRIPT_PATH="$0"
+while [ -L "$SCRIPT_PATH" ]; do
+    SCRIPT_DIR=$(cd "$(dirname "$SCRIPT_PATH")" && pwd)
+    SCRIPT_PATH=$(readlink "$SCRIPT_PATH")
+    case "$SCRIPT_PATH" in
+        /*) ;;
+        *) SCRIPT_PATH="$SCRIPT_DIR/$SCRIPT_PATH" ;;
+    esac
+done
+SCRIPT_DIR=$(cd "$(dirname "$SCRIPT_PATH")" && pwd)
+
+LIB_DIR="${TS4_LIB_DIR:-$SCRIPT_DIR/../lib}"
+
+. "$LIB_DIR/container-detect.sh"
+
+TS4_CPUS="${TS4_CPUS:-1}"
+TS4_MEM="${TS4_MEM:-512M}"
+IMAGE_NAME="${TS4_IMAGE_NAME:-ts4builder}"
+
+usage() {
+    echo "Usage: ts4-shell <s4-shell-tools-subcommand> [args...]"
+    echo ""
+    echo "Run arbitrary s4-shell-tools commands in the ts4builder container."
+    echo "The current directory is mounted at /work; use relative paths."
+    echo ""
+    echo "Examples:"
+    echo "  ts4-shell build --config build.yml"
+    echo "  ts4-shell string-summary my_mod.package"
+    echo "  ts4-shell dump-strings my_mod.package --output strings_export/"
+    echo "  ts4-shell --help"
+    echo ""
+    echo "Options:"
+    echo "  -h, --help    Show this help message"
+    echo ""
+    echo "Environment:"
+    echo "  TS4_CPUS        Container CPU limit (default: 1)"
+    echo "  TS4_MEM         Container memory limit (default: 512M)"
+    echo "  TS4_IMAGE_NAME  Container image name (default: ts4builder)"
+    echo ""
+    print_container_info
+    echo "Image: $IMAGE_NAME"
+    exit 0
+}
+
+case "${1:-}" in
+    -h|--help) usage ;;
+    "") echo "Error: No command specified" >&2; usage ;;
+esac
+
+if ! detect_container; then
+    echo "Error: No container runtime found" >&2
+    echo "Please install one of: Apple container (brew install container), podman, or docker" >&2
+    exit 1
+fi
+
+echo "Using container runtime: $CONTAINER_CMD ($CONTAINER_TYPE)"
+ensure_image "$IMAGE_NAME" "$LIB_DIR"
+
+abs_cwd=$(pwd)
+
+run_image "$IMAGE_NAME" \
+    -v "$abs_cwd:/work" -w /work \
+    -- shell "$@"
