@@ -1,0 +1,125 @@
+#!/bin/sh
+# ts4-inspect - Inspect Sims 4 .package files using s4-shell-tools
+#
+# Part of macos-ts4-container-utils: containerized Sims 4 mod build tools
+# for macOS (Apple Silicon and Intel), where native Python 3.7 is unavailable.
+#
+# Copyright (c) 2026 S David — MIT License, NO WARRANTY, NO SUPPORT.
+# Support is provided solely through open-sourcing this toolkit.
+#
+# Usage:
+#   ts4-inspect string-summary <package_file>
+#   ts4-inspect dump-strings <package_file> [output_dir]
+#   ts4-inspect find-duplicate-tuning <directory>
+#
+# Subcommands:
+#   string-summary        Print table of STBL resources with string counts
+#   dump-strings          Extract all STBL resources as .properties files
+#   find-duplicate-tuning Find duplicate tuning files in a directory of packages
+
+set -e
+
+# --- Resolve real script location (follows symlinks) ---
+SCRIPT_PATH="$0"
+while [ -L "$SCRIPT_PATH" ]; do
+    SCRIPT_DIR=$(cd "$(dirname "$SCRIPT_PATH")" && pwd)
+    SCRIPT_PATH=$(readlink "$SCRIPT_PATH")
+    case "$SCRIPT_PATH" in
+        /*) ;;
+        *) SCRIPT_PATH="$SCRIPT_DIR/$SCRIPT_PATH" ;;
+    esac
+done
+SCRIPT_DIR=$(cd "$(dirname "$SCRIPT_PATH")" && pwd)
+
+LIB_DIR="${TS4_LIB_DIR:-$SCRIPT_DIR/../lib}"
+
+. "$LIB_DIR/container-detect.sh"
+
+TS4_CPUS="${TS4_CPUS:-1}"
+TS4_MEM="${TS4_MEM:-512M}"
+IMAGE_NAME="${TS4_IMAGE_NAME:-ts4builder}"
+
+usage() {
+    echo "Usage: ts4-inspect <subcommand> <input> [output_dir]"
+    echo ""
+    echo "Inspect Sims 4 .package files using s4-shell-tools."
+    echo ""
+    echo "Subcommands:"
+    echo "  string-summary <package_file>              Print table of STBL resources"
+    echo "  dump-strings <package_file> [output_dir]   Extract strings as .properties"
+    echo "  find-duplicate-tuning <directory>          Find duplicate tuning files"
+    echo ""
+    echo "Options:"
+    echo "  -h, --help    Show this help message"
+    echo ""
+    echo "Environment:"
+    echo "  TS4_CPUS        Container CPU limit (default: 1)"
+    echo "  TS4_MEM         Container memory limit (default: 512M)"
+    echo "  TS4_IMAGE_NAME  Container image name (default: ts4builder)"
+    echo ""
+    print_container_info
+    echo "Image: $IMAGE_NAME"
+    exit 0
+}
+
+case "${1:-}" in
+    -h|--help) usage ;;
+    "") echo "Error: No subcommand specified" >&2; usage ;;
+esac
+
+SUBCMD="$1"
+shift
+
+case "$SUBCMD" in
+    string-summary|dump-strings|find-duplicate-tuning) ;;
+    *) echo "Error: Unknown subcommand: $SUBCMD" >&2; usage ;;
+esac
+
+INPUT="${1:-}"
+if [ -z "$INPUT" ]; then
+    echo "Error: No input file specified" >&2
+    usage
+fi
+if [ ! -e "$INPUT" ]; then
+    echo "Error: Not found: $INPUT" >&2
+    exit 1
+fi
+
+if ! detect_container; then
+    echo "Error: No container runtime found" >&2
+    echo "Please install one of: Apple container (brew install container), podman, or docker" >&2
+    exit 1
+fi
+
+echo "Using container runtime: $CONTAINER_CMD ($CONTAINER_TYPE)"
+ensure_image "$IMAGE_NAME" "$LIB_DIR"
+
+case "$SUBCMD" in
+    string-summary)
+        abs_input=$(cd "$(dirname "$INPUT")" && pwd)
+        filename=$(basename "$INPUT")
+        run_image "$IMAGE_NAME" \
+            -v "$abs_input:/work" \
+            -- inspect string-summary "/work/$filename"
+        ;;
+
+    dump-strings)
+        OUTPUT="${2:-strings_export}"
+        mkdir -p "$OUTPUT"
+        abs_input=$(cd "$(dirname "$INPUT")" && pwd)
+        abs_output=$(cd "$OUTPUT" && pwd)
+        filename=$(basename "$INPUT")
+        echo "Extracting strings from $INPUT -> $OUTPUT"
+        run_image "$IMAGE_NAME" \
+            -v "$abs_input:/work" -v "$abs_output:/output" \
+            -- inspect dump-strings "/work/$filename" --output /output
+        echo "Extracted to: $OUTPUT"
+        ;;
+
+    find-duplicate-tuning)
+        abs_input=$(cd "$INPUT" && pwd)
+        run_image "$IMAGE_NAME" \
+            -v "$abs_input:/work" \
+            -- inspect find-duplicate-tuning /work
+        ;;
+esac

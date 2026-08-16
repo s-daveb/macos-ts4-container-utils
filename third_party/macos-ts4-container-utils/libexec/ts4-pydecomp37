@@ -1,0 +1,132 @@
+#!/bin/sh
+# ts4-pydecomp37 - Decompile Python 3.7 bytecode (.pyc) to source (.py)
+#
+# Part of macos-ts4-container-utils: containerized Sims 4 mod build tools
+# for macOS (Apple Silicon and Intel), where native Python 3.7 is unavailable.
+#
+# Copyright (c) 2026 S David — MIT License, NO WARRANTY, NO SUPPORT.
+# Support is provided solely through open-sourcing this toolkit.
+#
+# Usage: ts4-pydecomp37 input.pyc [output.py]
+#        ts4-pydecomp37 input_dir/ [output_dir/]
+#
+# If input is a file: decompiles single .pyc to .py.
+# If input is a directory: batch-decompiles every .pyc inside, preserving
+# subdirectory structure, into the output directory.
+# Default output for a directory is input_dir + "_decompiled".
+
+set -e
+
+# --- Resolve real script location (follows symlinks) ---
+SCRIPT_PATH="$0"
+while [ -L "$SCRIPT_PATH" ]; do
+    SCRIPT_DIR=$(cd "$(dirname "$SCRIPT_PATH")" && pwd)
+    SCRIPT_PATH=$(readlink "$SCRIPT_PATH")
+    case "$SCRIPT_PATH" in
+        /*) ;;
+        *) SCRIPT_PATH="$SCRIPT_DIR/$SCRIPT_PATH" ;;
+    esac
+done
+SCRIPT_DIR=$(cd "$(dirname "$SCRIPT_PATH")" && pwd)
+
+LIB_DIR="${TS4_LIB_DIR:-$SCRIPT_DIR/../lib}"
+
+. "$LIB_DIR/container-detect.sh"
+
+TS4_CPUS="${TS4_CPUS:-1}"
+TS4_MEM="${TS4_MEM:-512M}"
+IMAGE_NAME="${TS4_IMAGE_NAME:-ts4builder}"
+
+usage() {
+    echo "Usage: ts4-pydecomp37 input.pyc [output.py]"
+    echo "       ts4-pydecomp37 input_dir/ [output_dir/]"
+    echo ""
+    echo "Decompile Python 3.7 bytecode (.pyc) to source (.py) for Sims 4 mods."
+    echo "Uses uncompyle6/decompyle3 inside a Linux container (python:3.7-alpine)."
+    echo ""
+    echo "Options:"
+    echo "  -h, --help    Show this help message"
+    echo ""
+    echo "Environment:"
+    echo "  TS4_CPUS        Container CPU limit (default: 1)"
+    echo "  TS4_MEM         Container memory limit (default: 512M)"
+    echo "  TS4_IMAGE_NAME  Container image name (default: ts4builder)"
+    echo "  TS4_PIP_CACHE   pip cache directory (default: ~/.cache/ts4-pip)"
+    echo ""
+    print_container_info
+    echo "Image: $IMAGE_NAME"
+    exit 0
+}
+
+case "${1:-}" in
+    -h|--help) usage ;;
+    "") echo "Error: No input specified" >&2; usage ;;
+esac
+
+SRC="$1"
+if [ ! -e "$SRC" ]; then
+    echo "Error: Not found: $SRC" >&2
+    exit 1
+fi
+
+if ! detect_container; then
+    echo "Error: No container runtime found" >&2
+    echo "Please install one of: Apple container (brew install container), podman, or docker" >&2
+    exit 1
+fi
+
+echo "Using container runtime: $CONTAINER_CMD ($CONTAINER_TYPE)"
+ensure_image "$IMAGE_NAME" "$LIB_DIR"
+
+# Set up pip cache mount (decompilers are pre-installed in image, but cache
+# speeds up any runtime fallback installation)
+PIP_CACHE_DIR="${TS4_PIP_CACHE:-$HOME/.cache/ts4-pip}"
+mkdir -p "$PIP_CACHE_DIR" 2>/dev/null || true
+PIP_CACHE_ABS="$(cd "$PIP_CACHE_DIR" && pwd)"
+
+# Directory mode: batch decompile
+if [ -d "$SRC" ]; then
+    OUTDIR="${2:-${SRC%/}_decompiled}"
+    mkdir -p "$OUTDIR"
+
+    abs_src=$(cd "$SRC" && pwd)
+    abs_out=$(cd "$OUTDIR" && pwd)
+
+    echo "Batch decompiling $SRC -> $OUTDIR"
+
+    run_image "$IMAGE_NAME" \
+        -v "$abs_src:/work" -v "$abs_out:/output" \
+        -v "$PIP_CACHE_ABS:/root/.cache/pip" \
+        -- decomp --batch /work /output
+
+    echo "decompiled -> $OUTDIR/"
+    exit 0
+fi
+
+# Single-file mode
+OUT="${2:-${SRC%.pyc}.py}"
+WS=$(mktemp -d)
+WS_OUT=$(mktemp -d)
+trap 'rm -rf "$WS" "$WS_OUT"' EXIT
+
+cp "$SRC" "$WS/"
+BASE=$(basename "$SRC")
+OUTBASE=$(basename "$OUT")
+
+echo "Decompiling $SRC -> $OUT"
+
+mkdir -p "$(dirname "$OUT")"
+
+run_image "$IMAGE_NAME" \
+    -v "$WS:/work" -v "$WS_OUT:/output" \
+    -v "$PIP_CACHE_ABS:/root/.cache/pip" \
+    -- decomp "/work/$BASE" "/output/$OUTBASE"
+
+COMPILED="$WS_OUT/$OUTBASE"
+if [ ! -f "$COMPILED" ]; then
+    echo "Error: Decompiler produced no output" >&2
+    exit 1
+fi
+
+cp "$COMPILED" "$OUT"
+echo "wrote $OUT"
