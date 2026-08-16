@@ -65,7 +65,7 @@ sys.exit(1 if errors else 0)
         OUTNAME="${3:-mod.package}"
 
         BUILD_DIR="/tmp/build"
-        mkdir -p "$BUILD_DIR/src" "$BUILD_DIR/strings"
+        mkdir -p "$BUILD_DIR/behaviors" "$BUILD_DIR/strings"
 
         for f in "$INPUT"/*; do
             [ -f "$f" ] || continue
@@ -74,16 +74,15 @@ sys.exit(1 if errors else 0)
                 *.properties)
                     cp "$f" "$BUILD_DIR/strings/"
                     ;;
-                *.xml)
-                    echo "$fname" | grep -qi "stringtable" && continue
-                    cp "$f" "$BUILD_DIR/src/"
+                *.xml|*.binary)
+                    cp "$f" "$BUILD_DIR/behaviors/"
                     ;;
             esac
         done
 
-        TUNING_COUNT=$(ls "$BUILD_DIR/src/" 2>/dev/null | wc -l)
-        if [ "$TUNING_COUNT" -eq 0 ]; then
-            echo "Error: No tuning XML files found" >&2
+        DATA_COUNT=$(ls "$BUILD_DIR/behaviors/" 2>/dev/null | wc -l)
+        if [ "$DATA_COUNT" -eq 0 ]; then
+            echo "Error: No data files found in $INPUT" >&2
             exit 1
         fi
 
@@ -94,7 +93,7 @@ exclude:
 packages:
   - name: $OUTNAME
     files:
-      - src/**/*.xml
+      - behaviors/**/*
 YML
 
         STBL_COUNT=$(ls "$BUILD_DIR/strings/" 2>/dev/null | wc -l)

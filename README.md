@@ -36,8 +36,8 @@ This toolkit packages Python 3.7, Node.js, and the necessary decompilers into a 
 |---------|------|
 | `ts4-pycomp37` | Compile `.py` sources to Python 3.7 `.pyc` bytecode |
 | `ts4-pydecomp37` | Decompile 3.7 `.pyc` back to `.py` (uncompyle6 / decompyle3) |
-| `ts4-package` | Build a `.package` file from tuning XML and `.properties` strings |
-| `ts4-inspect` | Inspect `.package` files: string tables, duplicate tuning, dump strings |
+| `ts4-package` | Build a `.package` file from a `data-layer` folder (XML, binary, `.properties`) |
+| `ts4-inspect` | Inspect `.package` files: string tables, duplicate data, dump strings |
 | `ts4-shell` | Run arbitrary s4-shell-tools commands in the container |
 
 All four run inside a single `ts4builder` container image (built automatically on first use). The image is based on `python:3.7-alpine` with Node.js and s4-shell-tools layered on top.
@@ -96,14 +96,14 @@ ts4-pydecomp37 build/my_mod.pyc decompiled/my_mod.py
 ts4-pydecomp37 build/ build_decompiled/
 ```
 
-### Build a .package from tuning files
+### Build a .package from the data layer
 
 ```sh
-# Build my_mod.package from XML and .properties files in tunings/
-ts4-package tunings/ my_mod.package
+# Build my_mod.package from XML, binary, and .properties files in data-layer/
+ts4-package data-layer/ my_mod.package
 ```
 
-The tool automatically separates `.properties` (strings) from `.xml` (tuning), skips stringtable XML, and generates the build config internally.
+The tool separates `.properties` (string tables) from `.xml`/`.binary` (behavior data) and generates the build config internally.
 
 ### Inspect .package files
 
@@ -152,17 +152,17 @@ docker rmi ts4builder            # docker
 These tools are designed to be called from a mod project's Makefile. Example:
 
 ```makefile
-SRC_DIR = src
+BEHAVIORS_DIR = behaviors
 BUILD_DIR = build_compiled
 PACKAGE_NAME = my_mod
 
-all: build build-tunings package
+all: build build-package package
 
 build:
-	ts4-pycomp37 $(SRC_DIR)/ $(BUILD_DIR)/
+	ts4-pycomp37 $(BEHAVIORS_DIR)/ $(BUILD_DIR)/
 
-build-tunings:
-	ts4-package tunings/ $(PACKAGE_NAME).package
+build-package:
+	ts4-package data-layer/ $(PACKAGE_NAME).package
 
 package: build
 	cd $(BUILD_DIR) && zip -r ../$(PACKAGE_NAME).ts4script .

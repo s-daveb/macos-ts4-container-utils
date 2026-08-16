@@ -1,5 +1,5 @@
 #!/bin/sh
-# ts4-package - Build Sims 4 .package file from tuning XMLs using s4-shell-tools
+# ts4-package - Build Sims 4 .package file from a data-layer folder
 #
 # Part of macos-ts4-container-utils: containerized Sims 4 mod build tools
 # for macOS (Apple Silicon and Intel), where native Python 3.7 is unavailable.
@@ -7,9 +7,9 @@
 # Copyright (c) 2026 S David — MIT License, NO WARRANTY, NO SUPPORT.
 # Support is provided solely through open-sourcing this toolkit.
 #
-# Usage: ts4-package tunings/ [output.package]
+# Usage: ts4-package data-layer/ [output.package]
 #
-# Builds a Sims 4 .package file from tuning XML and .properties files
+# Builds a Sims 4 .package file from data-layer XML, binary exports, and .properties files
 # using s4-shell-tools (pre-installed in the container image).
 
 set -e
@@ -35,9 +35,9 @@ TS4_MEM="${TS4_MEM:-512M}"
 IMAGE_NAME="${TS4_IMAGE_NAME:-ts4builder}"
 
 usage() {
-    echo "Usage: ts4-package tunings/ [output.package]"
+    echo "Usage: ts4-package data-layer/ [output.package]"
     echo ""
-    echo "Build Sims 4 .package file from tuning XML and .properties files."
+    echo "Build Sims 4 .package file from data-layer folder containing XML, binary, and .properties files."
     echo "Uses s4-shell-tools inside a Linux container."
     echo ""
     echo "Options:"
@@ -58,9 +58,9 @@ case "${1:-}" in
     "") echo "Error: No input directory specified" >&2; usage ;;
 esac
 
-TUNINGS_DIR="$1"
-if [ ! -d "$TUNINGS_DIR" ]; then
-    echo "Error: Not a directory: $TUNINGS_DIR" >&2
+DATA_DIR="$1"
+if [ ! -d "$DATA_DIR" ]; then
+    echo "Error: Not a directory: $DATA_DIR" >&2
     exit 1
 fi
 
@@ -76,26 +76,26 @@ echo "Using container runtime: $CONTAINER_CMD ($CONTAINER_TYPE)"
 ensure_image "$IMAGE_NAME" "$LIB_DIR"
 
 # Count files for info
-TUNING_COUNT=0
+XML_COUNT=0
 STBL_COUNT=0
-for f in "$TUNINGS_DIR"/*; do
+BINARY_COUNT=0
+for f in "$DATA_DIR"/*; do
     [ -f "$f" ] || continue
     case "$(basename "$f")" in
         *.properties) STBL_COUNT=$((STBL_COUNT + 1)) ;;
-        *.xml)
-            echo "$(basename "$f")" | grep -qi "stringtable" && continue
-            TUNING_COUNT=$((TUNING_COUNT + 1)) ;;
+        *.binary) BINARY_COUNT=$((BINARY_COUNT + 1)) ;;
+        *.xml) XML_COUNT=$((XML_COUNT + 1)) ;;
     esac
 done
 
-echo "Building .package from: $TUNINGS_DIR ($TUNING_COUNT tuning XML(s), $STBL_COUNT string table(s))"
+echo "Building .package from: $DATA_DIR ($XML_COUNT XML file(s), $BINARY_COUNT binary file(s), $STBL_COUNT string table(s))"
 
-abs_tunings=$(cd "$TUNINGS_DIR" && pwd)
+abs_data=$(cd "$DATA_DIR" && pwd)
 abs_outdir=$(cd "$(dirname "$OUTPUT")" && pwd)
 out_name=$(basename "$OUTPUT")
 
 run_image "$IMAGE_NAME" \
-    -v "$abs_tunings:/work" -v "$abs_outdir:/output" \
+    -v "$abs_data:/work" -v "$abs_outdir:/output" \
     -- package /work /output "$out_name"
 
 if [ -f "$abs_outdir/$out_name" ]; then

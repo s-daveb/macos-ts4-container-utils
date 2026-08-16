@@ -29,7 +29,7 @@ There is no test suite, linter, type checker, or package manager. The host side 
 - **Symlink-resolving preamble.** Every `libexec/` script has the same 10-line block that follows symlinks to find its real location, then sets `LIB_DIR` relative to it. Don't break this pattern — installed scripts are symlinks.
 - **`run_image` argument convention.** Options go before `--`, command args after: `run_image "$IMG" -v "$src:/work" -- pycomp /work /output`.
 - **`.pyc` renaming.** `py_compile` produces `.cpython-37.pyc`; entrypoint renames to bare `.pyc` (Sims 4 requirement).
-- **`package` tool file separation.** Entry point splits `.properties` (strings) from `.xml` (tuning), skips XML with "stringtable" in filename, generates `build.yml` dynamically, then calls s4-shell-tools.
+- **`package` tool file separation.** Entry point splits `.properties` (string tables) from `.xml`/`.binary` (behavior data) into `behaviors/` and `strings/`, generates `build.yml` dynamically, then calls s4-shell-tools.
 - **Copyright header.** Every file starts with `Copyright (c) 2026 S David — MIT License, NO WARRANTY, NO SUPPORT.`
 
 ## Install / uninstall
